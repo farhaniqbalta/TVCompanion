@@ -35,6 +35,17 @@ public extension ControlStatus {
         default: return .unknown
         }
     }
+    /// Nil when the TV is too old to control the strip.
+    var wledTile: ControlTile? {
+        guard let wled else { return nil }
+        switch wled.state {
+        case "on": return ControlTile(isOn: true, enabled: true, detail: wled.brightness.map { "On · \($0)%" } ?? "On")
+        case "off": return ControlTile(isOn: false, enabled: true, detail: "Off")
+        case "unavailable": return ControlTile(isOn: false, enabled: false, detail: "Not responding")
+        case "not_set_up": return ControlTile(isOn: false, enabled: false, detail: "Set up Ambilight on the TV first")
+        default: return .unknown
+        }
+    }
     var ambientTile: ControlTile {
         let look = (ambient.look ?? ambient.looks.first).map(ControlNames.look)
         switch ambient.state {

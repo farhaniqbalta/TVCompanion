@@ -23,6 +23,9 @@ struct ControlsView: View {
                         else if let banner = model.banner { bannerCard(banner) }
                         tiles
                         if let status = model.status { colours(status) }
+                        if let status = model.status, let tile = status.wledTile {
+                            WledCard(model: model, tile: tile, brightness: status.wled?.brightness)
+                        }
                         Text(model.status == nil
                              ? "States appear once the TV confirms them."
                              : "Hold a tile for more options. Pull down to refresh.")
@@ -284,6 +287,61 @@ struct ControlsView: View {
     }
 }
 
+// MARK: WLED strip
+
+/// The strip's own power and brightness, separate from screen capture. A drag is sent once, on release.
+private struct WledCard: View {
+    @ObservedObject var model: ControlsViewModel
+    let tile: ControlTile
+    let brightness: Int?
+    @State private var dragged: Double?
+
+    var body: some View {
+        let waiting = model.waiting.contains(.wled)
+        let adjustable = tile.isOn && !waiting
+        let shown = Int((dragged ?? Double(brightness ?? 1)).rounded())
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { tile.isOn }, set: { model.set(.wled, .wled(on: $0, brightness: nil)) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("WLED strip").font(.subheadline.weight(.semibold))
+                    HStack(spacing: 6) {
+                        if waiting { ProgressView().controlSize(.small) }
+                        Text(waiting ? "Updating…" : tile.detail)
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .tint(Palette.mint)
+            .disabled(!tile.enabled || waiting)
+            HStack(spacing: 10) {
+                Image(systemName: "sun.max").foregroundStyle(.secondary).accessibilityHidden(true)
+                Slider(value: Binding(get: { dragged ?? Double(shown) }, set: { dragged = $0 }), in: 1...100) { editing in
+                    if !editing, let dragged { send(Int(dragged.rounded())) }
+                }
+                .tint(Palette.mint)
+                .accessibilityLabel("Strip brightness")
+                .accessibilityValue(brightness == nil ? "Unknown" : "\(shown) percent")
+                // VoiceOver steps don't end an "edit", so send them directly.
+                .accessibilityAdjustableAction { send(min(100, max(1, shown + ($0 == .increment ? 10 : -10)))) }
+                Text(brightness == nil ? "–" : "\(shown)%").font(.footnote.monospacedDigit())
+                    .frame(minWidth: 40, alignment: .trailing).accessibilityHidden(true)
+            }
+            .disabled(!adjustable)
+            .opacity(adjustable ? 1 : 0.4)
+            if tile.enabled && !tile.isOn { Text("Turn the strip on to change its brightness.").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .padding(14)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onChange(of: waiting) { _, now in if !now { dragged = nil } }   // back to what the TV confirmed
+    }
+
+    private func send(_ value: Int) {
+        guard tile.isOn else { return }
+        dragged = Double(value)
+        model.set(.wled, .wled(on: nil, brightness: value))
+    }
+}
+
 // MARK: Pairing
 
 private struct PairCard: View {
@@ -436,7 +494,7 @@ private final class PreviewControlService: ControlService {
     func pair(_ tv: TVProfile, code: String) async throws {}
     func forget(_ tv: TVProfile) {}
     func send(_ request: ControlRequest, to tv: TVProfile) async throws -> ControlResponse {
-        let body = #"{"v":1,"outcome":"ok","status":{"ambient":{"state":"available","look":"aurora","looks":["aurora","strings","dusk","ripples"]},"ambilight":{"state":"off"},"light":{"state":"on","preset":"blue","presets":["red","orange","yellow","green","blue","purple","white"]},"notifications":{"state":"listening"},"airplay":{"state":"playing","available":true}}}"#
+        let body = #"{"v":1,"outcome":"ok","status":{"ambient":{"state":"available","look":"aurora","looks":["aurora","strings","dusk","ripples"]},"ambilight":{"state":"off"},"light":{"state":"on","preset":"blue","presets":["red","orange","yellow","green","blue","purple","white"]},"wled":{"state":"on","brightness":60},"notifications":{"state":"listening"},"airplay":{"state":"playing","available":true}}}"#
         return try ControlResponse.decode(Data(body.utf8))
     }
 }

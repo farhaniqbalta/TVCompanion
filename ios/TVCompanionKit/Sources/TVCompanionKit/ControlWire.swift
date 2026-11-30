@@ -21,6 +21,7 @@ public enum ControlRequest: Equatable {
     case ambient(open: Bool, look: String?), ambilight(on: Bool), ambilightLook(style: String?, contrast: Int?)
     case light(on: Bool), lightPreset(String), notifications(on: Bool)
     case airplay(available: Bool, confirm: Bool)
+    case wled(on: Bool?, brightness: Int?)
 
     public func encoded() throws -> Data {
         var body: [String: Any] = ["v": 1]
@@ -35,6 +36,8 @@ public enum ControlRequest: Equatable {
         case .lightPreset(let name): body["cmd"] = "light.preset"; body["name"] = name
         case .notifications(let on): body["cmd"] = "notifications.set"; body["on"] = on
         case .airplay(let available, let confirm): body["cmd"] = "airplay.set"; body["available"] = available; body["confirm"] = confirm
+        case .wled(let on, let brightness):
+            body["cmd"] = "wled.set"; if let on { body["on"] = on }; if let brightness { body["brightness"] = brightness }
         }
         let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         guard data.count <= ControlWire.maxRequest else { throw CompanionError.oversizedMessage }
@@ -60,11 +63,14 @@ public struct ControlStatus: Decodable, Equatable {
         public let style: String?, styles: [String]?, contrast: Int?
     }
     public struct AirPlay: Decodable, Equatable { public let state: String; public let available: Bool }
+    /// The strip's own power and brightness (1–100 percent, absent when it didn't answer).
+    public struct Wled: Decodable, Equatable { public let state: String; public let brightness: Int? }
     public let ambient: Ambient
     public let ambilight: Ambilight
     public let light: Light
     public let notifications: Simple
     public let airplay: AirPlay
+    public let wled: Wled?   // absent on TVs older than wled.set
 }
 
 public struct ControlResponse: Decodable, Equatable {
