@@ -7,4 +7,4 @@
 - **Approaches:** (picked) iPhone → TV → WLED, reusing the pairing and the configured address. (rejected) iPhone → WLED directly: second address setup, outside the paired connection.
 - **Unavailable:** card disabled when not set up or unreachable; hidden when the TV app is older.
 - **Constraints:** additive to controls v1; status must stay inside the 10 s deadline with WLED offline; no TV install unless asked.
-- **Unverified:** whether "off" stays dark while capture streams. Test on the strip; bring options if it doesn't.
+- **Verified on the strip 2026-12-01 (owner):** "off" stays dark while capture streams, and brightness applies during capture.
