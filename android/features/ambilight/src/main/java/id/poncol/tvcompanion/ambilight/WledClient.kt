@@ -10,8 +10,18 @@ import org.json.JSONObject
 
 internal data class WledInfo(val name: String, val ledCount: Int)
 
-internal class WledClient(private val address: InetAddress) {
-    fun probe(): WledInfo? {
+/** WLED's own power and master brightness; `brightness` is a percentage, 1–100. */
+data class StripState(val on: Boolean, val brightness: Int)
+
+/** HTTP to the configured WLED controller. Calls block on the network, so never make them on the main thread. */
+class WledClient internal constructor(private val address: InetAddress) {
+    /** Null when the strip can't be reached or answers with something else. */
+    fun state(): StripState? = request("/json/state")?.let(::parseWledState)
+
+    /** Writes only the given parts. WLED switches itself on when sent a brightness without `on`. */
+    fun set(on: Boolean?, brightness: Int?): Boolean = request("/json/state", wledBody(on, brightness)) != null
+
+    internal fun probe(): WledInfo? {
         val data = request("/json/info") ?: return null
         return runCatching {
             val info = JSONObject(String(data, Charsets.UTF_8))
@@ -24,7 +34,7 @@ internal class WledClient(private val address: InetAddress) {
         }.getOrNull()
     }
 
-    fun exit(turnOff: Boolean): Boolean = request("/json/state", if (turnOff) {
+    internal fun exit(turnOff: Boolean): Boolean = request("/json/state", if (turnOff) {
         """{"live":false,"on":false}"""
     } else {
         """{"live":false}"""
@@ -53,6 +63,18 @@ internal class WledClient(private val address: InetAddress) {
         null
     }
 }
+
+internal fun parseWledState(data: ByteArray): StripState? = runCatching {
+    val json = JSONObject(String(data, Charsets.UTF_8))
+    val on = json.get("on") as Boolean
+    val bri = json.get("bri") as Int
+    StripState(on, maxOf(1, (bri * 100 + 127) / 255)).takeIf { bri in 0..255 }
+}.getOrNull()
+
+internal fun wledBody(on: Boolean?, brightness: Int?): String = listOfNotNull(
+    on?.let { "\"on\":$it" },
+    brightness?.let { "\"bri\":${(it * 255 + 50) / 100}" },
+).joinToString(",", "{", "}")
 
 internal fun readWledResponse(input: InputStream, readBody: Boolean): ByteArray {
     val deadline = System.nanoTime() + 1_500_000_000L

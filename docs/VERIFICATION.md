@@ -325,3 +325,12 @@ Why: AGP's Debug build type compiled `uxplay-native` at `-O0`, and the TV runs t
 
   Mirror Bars stayed at 30 fps and analysis at 86 per second. Logcat showed no errors, and the owner confirmed the music played cleanly. Installed with `adb install -r` (same debug key, data kept).
 
+
+## WLED strip controls from iPhone — 2026-12-01
+
+Branch `feat/wled-controls`. Contract: `wled.set` and the `wled` status object in `contracts/controls-v1.md`.
+
+- **Local:** `./gradlew test assembleDebug` and `swift test` in `ios/TVCompanionKit` (28 tests) pass. The card was checked in the iOS simulator with synthetic status.
+- **Installed:** the TV (`adb install -r`; ports 7380 and 8766 listening afterwards) and the owner's iPhone 12 Pro Max.
+- **Owner-confirmed on the real strip:** off/on and brightness with capture stopped; off stays dark while capture runs; brightness changes visibly while capture runs.
+- **Not checked:** VoiceOver; lamp and strip offline at once (status worst case is near the 10 s deadline).

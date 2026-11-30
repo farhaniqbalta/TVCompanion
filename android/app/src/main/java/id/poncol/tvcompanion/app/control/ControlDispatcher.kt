@@ -12,6 +12,8 @@ data class AmbientStatus(val state: String, val look: String?, val looks: List<S
 /** `contrast` is the Dramatic strength 0–100 in steps of 10; 0 is Normal. */
 data class AmbilightLookStatus(val style: String, val styles: List<String>, val contrast: Int)
 data class LightStatus(val state: String, val preset: String?, val presets: List<String>)
+/** The WLED strip itself; `brightness` is 1–100 percent, null when the strip didn't answer. */
+data class WledStatus(val state: String, val brightness: Int?)
 /** `connected` and `keepSession` drive the confirm rule only; they are not on the wire. */
 data class AirPlayStatus(val state: String, val available: Boolean, val connected: Boolean, val keepSession: Boolean)
 
@@ -21,6 +23,7 @@ interface ControlFeatures {
     fun ambilight(): String
     fun ambilightLook(): AmbilightLookStatus
     fun light(): LightStatus
+    fun wled(): WledStatus
     fun notifications(): String
     fun airplay(): AirPlayStatus
     fun setAmbient(open: Boolean, look: String?): Outcome
@@ -28,6 +31,7 @@ interface ControlFeatures {
     fun setAmbilightLook(style: String?, contrast: Int?): Outcome
     fun setLight(on: Boolean): Outcome
     fun lightPreset(name: String): Outcome
+    fun setWled(on: Boolean?, brightness: Int?): Outcome
     fun setNotifications(on: Boolean): Outcome
     fun setAirPlay(available: Boolean): Outcome
 }
@@ -52,6 +56,9 @@ class ControlDispatcher(private val features: ControlFeatures) {
                 is ControlCommand.Light -> features.setLight(command.on)
                 is ControlCommand.LightPreset ->
                     if (command.name !in LightPresets.NAMES) Outcome.INVALID else features.lightPreset(command.name)
+                is ControlCommand.Wled ->
+                    if (command.brightness != null && command.brightness !in 1..100) Outcome.INVALID
+                    else features.setWled(command.on, command.brightness)
                 is ControlCommand.Notifications -> features.setNotifications(command.on)
                 is ControlCommand.AirPlay -> {
                     val airplay = features.airplay()
@@ -67,6 +74,7 @@ class ControlDispatcher(private val features: ControlFeatures) {
     fun status(): JSONObject {
         val ambient = read({ features.ambient() }) { AmbientStatus("unavailable", null, emptyList()) }
         val light = read({ features.light() }) { LightStatus("unavailable", null, emptyList()) }
+        val wled = read({ features.wled() }) { WledStatus("unavailable", null) }
         val airplay = read({ features.airplay() }) { AirPlayStatus("failed", false, connected = false, keepSession = true) }
         val ambilight = JSONObject().put("state", read({ features.ambilight() }) { "error" })
         read({ features.ambilightLook() }) { null }?.let {
@@ -76,6 +84,7 @@ class ControlDispatcher(private val features: ControlFeatures) {
             .put("ambient", JSONObject().put("state", ambient.state).put("look", ambient.look ?: JSONObject.NULL).put("looks", JSONArray(ambient.looks)))
             .put("ambilight", ambilight)
             .put("light", JSONObject().put("state", light.state).put("preset", light.preset ?: JSONObject.NULL).put("presets", JSONArray(light.presets)))
+            .put("wled", JSONObject().put("state", wled.state).putOpt("brightness", wled.brightness))
             .put("notifications", JSONObject().put("state", read({ features.notifications() }) { "failed" }))
             .put("airplay", JSONObject().put("state", airplay.state).put("available", airplay.available))
     }

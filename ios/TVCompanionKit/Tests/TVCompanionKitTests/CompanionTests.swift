@@ -187,6 +187,23 @@ final class CompanionTests: XCTestCase {
         XCTAssertEqual(try json(.ambilightLook(style: "soft", contrast: nil)), #"{"cmd":"ambilight.look","style":"soft","v":1}"#)
         XCTAssertEqual(try json(.ambilightLook(style: nil, contrast: 50)), #"{"cmd":"ambilight.look","contrast":50,"v":1}"#)
     }
+    func testWledRequestsAndStatus() throws {
+        func json(_ r: ControlRequest) throws -> String { String(decoding: try r.encoded(), as: UTF8.self) }
+        XCTAssertEqual(try json(.wled(on: false, brightness: nil)), #"{"cmd":"wled.set","on":false,"v":1}"#)
+        XCTAssertEqual(try json(.wled(on: nil, brightness: 60)), #"{"brightness":60,"cmd":"wled.set","v":1}"#)
+        func status(_ wled: String) throws -> ControlStatus {
+            let body = #"{"ambient":{"state":"available","looks":[]},"ambilight":{"state":"off"},"light":{"state":"off","presets":[]},\#(wled)"notifications":{"state":"paused"},"airplay":{"state":"stopped","available":false}}"#
+            return try JSONDecoder().decode(ControlStatus.self, from: Data(body.utf8))
+        }
+        let on = try status(#""wled":{"state":"on","brightness":60},"#)
+        XCTAssertEqual(on.wled?.brightness, 60)
+        XCTAssertEqual(on.wledTile, ControlTile(isOn: true, enabled: true, detail: "On · 60%"))
+        XCTAssertEqual(try status(#""wled":{"state":"off","brightness":60},"#).wledTile, ControlTile(isOn: false, enabled: true, detail: "Off"))
+        XCTAssertEqual(try status(#""wled":{"state":"unavailable"},"#).wledTile, ControlTile(isOn: false, enabled: false, detail: "Not responding"))
+        XCTAssertEqual(try status(#""wled":{"state":"not_set_up"},"#).wledTile, ControlTile(isOn: false, enabled: false, detail: "Set up Ambilight on the TV first"))
+        XCTAssertEqual(try status(#""wled":{"state":"melting"},"#).wledTile, ControlTile(isOn: false, enabled: false, detail: "Unknown"))
+        XCTAssertNil(try status("").wledTile)   // older TV: no card
+    }
     func testPairingProofMatchesContractAndRejectsBadCodes() throws {
         let client = Data([1, 2, 3]), server = Data([4, 5, 6])
         let expected = SHA256.hash(data: Data("123456".utf8) + Data(SHA256.hash(data: client)) + Data(SHA256.hash(data: server)))

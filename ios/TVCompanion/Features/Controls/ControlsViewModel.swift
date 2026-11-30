@@ -3,7 +3,7 @@ import TVCompanionKit
 
 /// Shows only what the TV reports. Refreshes on appear, pull-to-refresh, after each command and once after `pending`; never polls.
 @MainActor final class ControlsViewModel: ObservableObject {
-    enum Feature: Hashable { case ambient, ambilight, light, notifications, airplay }
+    enum Feature: Hashable { case ambient, ambilight, light, wled, notifications, airplay }
     @Published private(set) var status: ControlStatus?
     @Published private(set) var waiting: Set<Feature> = []
     @Published private(set) var banner: String?
