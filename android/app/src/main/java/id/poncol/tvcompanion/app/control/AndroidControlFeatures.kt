@@ -41,6 +41,7 @@ class AndroidControlFeatures(context: Context, private val light: LightControlle
     @Volatile private var lightConfirmedAt = 0L
     @Volatile private var lastLight: LightState? = null
     @Volatile private var lightFailedAt = 0L
+    @Volatile private var wledFailedAt = 0L
 
     /** Runs [block] on main and waits for its single answer; a timeout or throw becomes an exception for the dispatcher. */
     private fun <T : Any> onMain(timeoutMs: Long = 3_000, block: ((T) -> Unit) -> Unit): T {
@@ -150,6 +151,21 @@ class AndroidControlFeatures(context: Context, private val light: LightControlle
         val color = state.color ?: return null
         if (!state.colorMode || color.saturation != 1000) return null
         return LightPresets.HUES.entries.firstOrNull { it.value == color.hue % 360 }?.key
+    }
+
+    override fun wled(): WledStatus {
+        val strip = Ambilight.strip(context) ?: return WledStatus("not_set_up", null)
+        // Called on the connection thread because it blocks on the network. A failure is remembered, like the lamp's.
+        val state = if (SystemClock.elapsedRealtime() - wledFailedAt < FRESH_MS) null
+            else strip.state().also { if (it == null) wledFailedAt = SystemClock.elapsedRealtime() }
+        return if (state == null) WledStatus("unavailable", null) else WledStatus(if (state.on) "on" else "off", state.brightness)
+    }
+
+    override fun setWled(on: Boolean?, brightness: Int?): Outcome {
+        val strip = Ambilight.strip(context) ?: return Outcome.NEEDS_SETUP
+        val sent = strip.set(on, brightness)
+        wledFailedAt = if (sent) 0 else SystemClock.elapsedRealtime()
+        return if (sent) Outcome.OK else Outcome.UNCONFIRMED
     }
 
     override fun notifications(): String = when (mainValue { notificationRuntime.snapshot.phase }) {

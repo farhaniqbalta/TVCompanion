@@ -67,6 +67,10 @@ object Ambilight {
         return true
     }
 
+    /** The configured strip, or null before Ambilight is set up. Usable from any thread. */
+    fun strip(context: Context): WledClient? = AmbilightPreferences(context).load()
+        .takeIf { it.address.isNotEmpty() }?.let { WledClient(it.controllerAddress()) }
+
     internal fun status(state: AmbilightState, configured: Boolean, attached: Boolean): AmbilightStatus = when {
         !configured -> AmbilightStatus.NOT_SET_UP
         state.phase == Phase.STARTING -> if (attached) AmbilightStatus.STARTING else AmbilightStatus.NEEDS_APPROVAL

@@ -50,6 +50,18 @@ class ControlDispatcherTest {
         val ambilight = dispatcher.status().getJSONObject("ambilight")
         assertEquals("off", ambilight.getString("state")); assertFalse(ambilight.has("style"))
     }
+    @Test fun wledStatusAndBrightnessRange() {
+        val wled = dispatcher.status().getJSONObject("wled")
+        assertEquals("on", wled.getString("state")); assertEquals(60, wled.getInt("brightness"))
+        for (bad in listOf(0, 101, -1)) assertOutcome("invalid", ControlCommand.Wled(null, bad))
+        assertFalse("setWled" in fake.calls)
+        assertOutcome("pending", ControlCommand.Wled(null, 1)); assertOutcome("pending", ControlCommand.Wled(false, null))
+        assertTrue("setWled" in fake.calls)
+        fake.wled = WledStatus("unavailable", null)
+        assertFalse(dispatcher.status().getJSONObject("wled").has("brightness"))
+        fake.throwOn += "wled"
+        assertEquals("unavailable", dispatcher.status().getJSONObject("wled").getString("state"))
+    }
     @Test fun airplayOffConfirmRule() {
         fake.airplay = AirPlayStatus("playing", true, connected = true, keepSession = false)
         val r = handle(ControlCommand.AirPlay(false, false))

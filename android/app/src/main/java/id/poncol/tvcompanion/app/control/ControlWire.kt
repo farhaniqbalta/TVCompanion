@@ -17,6 +17,7 @@ sealed class ControlCommand {
     data class AmbilightLook(val style: String?, val contrast: Int?) : ControlCommand()
     data class Light(val on: Boolean) : ControlCommand()
     data class LightPreset(val name: String) : ControlCommand()
+    data class Wled(val on: Boolean?, val brightness: Int?) : ControlCommand()
     data class Notifications(val on: Boolean) : ControlCommand()
     data class AirPlay(val available: Boolean, val confirm: Boolean) : ControlCommand()
 }
@@ -94,6 +95,12 @@ object ControlWire {
                 }
                 "light.set" -> flag("on")?.let { ControlCommand.Light(it) }
                 "light.preset" -> (json.opt("name") as? String)?.let { ControlCommand.LightPreset(it) }
+                "wled.set" -> {
+                    val on = json.opt("on")
+                    val brightness = json.opt("brightness")
+                    if ((on != null && on !is Boolean) || (brightness != null && brightness !is Int) || (on == null && brightness == null)) null
+                    else ControlCommand.Wled(on as Boolean?, brightness as Int?)
+                }
                 "notifications.set" -> flag("on")?.let { ControlCommand.Notifications(it) }
                 "airplay.set" -> {
                     val confirm = json.opt("confirm")

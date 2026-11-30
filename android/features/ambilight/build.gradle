@@ -10,4 +10,5 @@ dependencies {
     implementation project(':core:ambilight-engine')
     implementation project(':core:designsystem')
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
