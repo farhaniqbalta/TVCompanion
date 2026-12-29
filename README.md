@@ -4,7 +4,12 @@
 
 **Turn a Google TV into a calm, local-first hub for the room, controlled from your iPhone.**
 
-TVCompanion is an Android TV app and an iPhone/iPad companion. The TV drives the room's smart light, syncs an LED strip to the picture, receives AirPlay from Apple devices, shows quiet notifications, and turns music into a visualizer. The iPhone acts as its remote and control panel. Everything stays on your home network: no cloud, no accounts, no analytics.
+[![Android TV](https://github.com/farhaniqbalta/TVCompanion/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/farhaniqbalta/TVCompanion/actions/workflows/android.yml)
+[![iPhone and iPad](https://github.com/farhaniqbalta/TVCompanion/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/farhaniqbalta/TVCompanion/actions/workflows/ios.yml)
+
+TVCompanion is an Android TV app with an iPhone and iPad companion. The TV receives AirPlay, turns music into visuals, matches an LED strip to the picture, controls the room's smart light and shows quiet notifications. The iPhone is its remote and control panel. It has no cloud service, accounts or analytics of its own: devices talk to each other over your home network.
+
+**Kotlin** · **C++ / JNI** · **OpenGL ES (GLSL)** · **SwiftUI** · **AIDL** · **Mutual TLS**
 
 <img src="docs/images/tv-home.png" alt="TVCompanion home screen on the TV: Your light, Quiet updates, AirPlay and Ambilight cards" />
 
@@ -13,8 +18,8 @@ TVCompanion is an Android TV app and an iPhone/iPad companion. The TV drives the
 | | On the TV | From the iPhone |
 |---|---|---|
 | **Smart light** | Power, brightness and colour presets for a Bardi (Tuya) bulb over the local network. Every change is confirmed by reading the lamp back. | On/off and colour presets in the Controls tab |
-| **Ambilight** | Screen capture drives a WLED LED strip around the TV in real time, with Cinema, Responsive and Soft styles | Start and stop remotely |
-| **AirPlay** | A built-in receiver: Mac extended desktop, iPhone mirroring and music, in its own process | Background listening on/off |
+| **Ambilight** | Screen capture drives a WLED LED strip around the TV in real time, with Cinema, Responsive and Soft styles | Start and stop, pick a style, and set the strip's power and brightness |
+| **AirPlay** | A receiver inside the app for Mac extended desktop, iPhone mirroring and music, built on [UxPlay](https://github.com/FDH2/UxPlay) | Background listening on/off |
 | **Ambient** | Music visualizers that react to the beat and colour the room: Aurora, Strings, Slow Dusk, Chromatic Flow, Edge Orbit, Bounce and Mirror Bars | Open or close with a chosen look |
 | **Notifications** | Small, dismissible overlays over whatever is playing, with source filters and privacy modes | Send normal or urgent messages, or switch the receiver on/off |
 | **Remote** | | Google TV Remote v2: D-pad, media keys, voice and keyboard |
@@ -34,12 +39,18 @@ TVCompanion is an Android TV app and an iPhone/iPad companion. The TV drives the
 
 ## Engineering highlights
 
-- **Local-first by design.** Devices are controlled directly over the LAN (Tuya 3.5, WLED/DDP, AirPlay, Google TV Remote v2). There is no polling loop, cloud bridge, notification history or telemetry.
-- **Process isolation where it matters.** The AirPlay receiver (native networking, decoding and rendering) runs in a private `:airplay` process. The main app talks to it over a control-only AIDL interface; no media frames cross the boundary.
-- **Secure device control.** The iPhone Controls tab uses **mutual TLS** with an AndroidKeyStore server key, key pinning on both sides and code-based pairing ([contract](contracts/controls-v1.md)). Commands set explicit states, never toggles, and the UI shows only what the TV confirms.
-- **Failure isolation.** Each feature has a headless entry point and fails alone: a lamp that doesn't answer never blocks AirPlay or Ambilight.
-- **A measured GPU budget.** Ambient looks are GLSL shaders against a small contract. Per-frame maths runs in vertex stages; an automatic 540p fallback protects 30 fps; a test fails the build on patterns that make motion jump.
-- **Photosensitivity-aware visuals.** The music-reactive looks avoid flashes and per-beat colour steps, use smoothed audio envelopes, and cap brightness swings.
+- **Media kept in its own process.** AirPlay networking, decoding and rendering run in a private `:airplay` process. The main app controls it through a small AIDL interface, and no media frames cross that boundary.
+- **Secure control from the phone.** The Controls tab uses mutual TLS, a server key held in AndroidKeyStore, keys pinned on both sides and pairing by code ([contract](contracts/controls-v1.md)). Commands set an explicit state instead of toggling, and the app shows only what the TV confirms.
+- **Features fail alone.** Each one has its own entry point, so a lamp that doesn't answer never blocks AirPlay or Ambilight.
+- **Beat tracking in C++.** The visualizers follow the tempo of the music, not just loud moments. Tests cover off-beat bass, missing kicks, silence and noise.
+- **Visuals that adapt.** If a look can't hold 30 fps, it drops to 540p by itself. The looks also avoid flashes and limit brightness swings, with photosensitive viewers in mind.
+- **Quiet when idle.** The TV app doesn't poll devices or hold wake locks in the background.
+
+## Two problems worth reading about
+
+**Why does YouTube stutter while Ambilight runs?** With screen capture on, 1080p video fell from 30 to about 11 fps on the test TV. Changing the capture size and format made no difference. A Perfetto trace showed why: for each captured frame, one call in the TV maker's graphics code takes about 75 ms, almost all of it CPU time. It most likely converts the picture into a form the GPU can read. An ordinary app can't change that, so the capture code stayed as it was and the limit is documented. [Read the investigation](docs/research/ambilight-capture-bottleneck.md).
+
+**Where was the CPU going?** Debug builds compiled the native code without optimization, and the TV runs a debug build every day. Turning on `-O2` cut the AirPlay receiver thread from about 34% to 3% of one core, and music analysis from about 19% to 5%. [See the measurements](docs/VERIFICATION.md#native--o2-in-debug-builds-2026-11-23-pr-19).
 
 ## Architecture
 
@@ -55,10 +66,10 @@ flowchart LR
       Gateway["ControlService<br/>mutual TLS :7380"]
       Notify["Notification receiver<br/>HTTP :8766"]
       Light["LightController → Tuya LAN"]
-      Amb["Ambilight capture → WLED"]
+      Amb["Ambilight capture<br/>and strip control → WLED"]
     end
     subgraph AirPlayProc[":airplay process"]
-      Receiver["AirPlay receiver<br/>native"]
+      Receiver["AirPlay receiver<br/>UxPlay + MediaCodec"]
       Ambient["Ambient visualizer<br/>GLSL"]
     end
   end
@@ -86,11 +97,16 @@ Known open items, such as the connection-slot exhaustion limit, are tracked in [
 
 ## Measured performance
 
-Measured on the test TV (4 cores, 1.4 GB RAM) with AirPlay music, Ambient and Ambilight all running ([full audit](docs/VERIFICATION.md#ambient-performance-audit--2026-11-22)):
+Measured in November 2026 on the test TV (4 cores, 1.4 GB RAM):
 
-- **All six Ambient looks hold 30 fps.** GPU time is 9–13.5 ms per frame against a budget of about 14 ms.
-- **Idle in the background:** about 1% CPU, no wake locks or alarms, about 78 MB total memory.
-- **Ambilight capture:** about 19% of one core while running.
+| Measure | Result |
+|---|---|
+| Visualizers, with AirPlay music playing | All seven hold 30 fps; two of them do it at 540p |
+| GPU time per frame | 9–15 ms, depending on the look |
+| Idle in the background | About 1% CPU and 78 MB of memory |
+| Ambilight capture | About 19% of one core |
+
+Occasional single frames take longer while Ambilight is capturing. Details are in the [performance audit](docs/VERIFICATION.md#ambient-performance-audit--2026-11-22) and the [Mirror Bars results](docs/VERIFICATION.md#ambient-beat-tracking-and-mirror-bars-2026-11-23-pr-18).
 
 ## Repository layout
 
@@ -117,11 +133,21 @@ xcodebuild -project ios/TVCompanion.xcodeproj -scheme TVCompanion -destination '
 
 Then follow [Android setup](docs/ANDROID_SETUP.md) to install the app, provision the light, set up notifications and pair the iPhone. The [iOS guide](ios/README.md) covers pairing the remote.
 
-> **Status:** a personal project, tested on one home setup (a Skyworth Google TV on Android 14, an iPhone 12 Pro Max, an iPad Pro 11-inch, a Bardi RGBWW bulb and a WLED strip). The native receiver targets that TV's 32-bit ARM ABI. It is not a store release.
+## Status and limits
+
+This is a personal project, not a store release. It is tested on one home setup: a Skyworth Google TV on Android 14, an iPhone 12 Pro Max, an 11-inch iPad Pro, a Bardi RGBWW bulb and a WLED strip.
+
+- The native receiver is built only for that TV's 32-bit ARM processor.
+- On that TV, Ambilight slows YouTube at 720p and above. At 480p it stays at 30 fps.
+- Copy-protected video isn't supported over AirPlay.
 
 ## How it was built
 
 TVCompanion is developed with AI coding assistants (Claude Code and Codex); their commits carry co-author trailers. The maintainer owns the product direction, the design and security decisions, and acceptance: every feature here was tested on the real TV and devices, and several AI proposals were rejected or reworked along the way (see [verification](docs/VERIFICATION.md) and [decisions](docs/DECISIONS.md)). Phase-by-phase detail is in the [project history](docs/PROJECT_HISTORY.md).
+
+## Built with
+
+The AirPlay protocol work comes from [UxPlay](https://github.com/FDH2/UxPlay) (GPLv3) and the projects it builds on. TVCompanion adds a small set of [patches](android/integrations/uxplay-native/patches), Android decoding and audio output, the separate process, the visualizers and the interface. It also uses [libplist](https://github.com/libimobiledevice/libplist), [OpenSSL](https://github.com/openssl/openssl) and Apple's [ALAC decoder](https://github.com/macosforge/alac). The build script downloads pinned versions and checks each one.
 
 ## Documentation
 
@@ -129,4 +155,4 @@ TVCompanion is developed with AI coding assistants (Claude Code and Codex); thei
 
 ## License
 
-No license has been chosen yet, so all rights are reserved. Don't assume an open-source license from the repository being public. Reused components and their origins are listed in [source provenance](docs/PROVENANCE.md).
+No license has been chosen for TVCompanion's own code yet, so being public doesn't make it open source. Reused components keep their own licenses, including UxPlay's GPLv3. See [source provenance](docs/PROVENANCE.md) and the [licence assessment](docs/LICENSE_COMPLIANCE.md).
